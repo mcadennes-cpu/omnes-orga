@@ -1466,7 +1466,10 @@ Passe de finitions sur deux modules, sans migration SQL ni changement de permiss
    - C : UI — `CreatePollModal` (question + 2 à 10 options, bottom-sheet calqué sur `EditCardModal`) et `PollSection` autonome (affichage, vote nominatif avec barres et noms des votants, gestion clôturer / rouvrir / supprimer, états verrouillés), montée dans `CardPage` entre la description et les pièces jointes. Correctif filigrane (fond `bg-carte` opaque sur description / sondage / pièces jointes).
    - D : Tests multi-rôles + mise à jour de la documentation (ce bloc).
 
-16 quater. **Étape 16 quater — Sondages Discussion : choix multiple + ajout d'options** (18/11/2026, branche `feature/module-agenda`) — cf. module Discussion, « Sondage par carte ». `16quater-1` (colonne `multiple`, contrainte par option, 2 déclencheurs), suite `16quater-2` (23/23 sur le test), retour arrière `16quater-9` ; écrans `CreatePollModal` / `PollSection` / `usePoll`. Reste : passage en production (sauvegarde `23-16`, `16quater-1`, `16quater-2` en prod), conversion du sondage « jours fériés et ponts 2027 » de Charlotte en choix multiple, push `main`.
+16 quater. ✓ **Étape 16 quater — Sondages Discussion : choix multiple + ajout d'options — EN PRODUCTION le 18/11/2026** (branche `feature/module-agenda`, `main` e2724f7) — cf. module Discussion, « Sondage par carte ». `16quater-1` (colonne `multiple`, contrainte par option, 2 déclencheurs), suite `16quater-2`, retour arrière `16quater-9` ; écrans `CreatePollModal` / `PollSection` / `usePoll`.
+   - **Bascule** (18/11, ~15h50) : sauvegarde `23-16` de 15h51 (10,3 Mo) ; `16quater-1` en production ; `16quater-2` **23/23 en production** (transaction annulée) ; sondage « disponibilité jours fériés et ponts / année 2027 (mars à août) » de Charlotte converti en choix multiple (`multiple = true`, 8 options et 4 votes conservés) ; push `main`.
+   - ⚠ Entre le passage du SQL et le déploiement Vercel, l'ancien écran (upsert sur `(poll_id, user_id)`, contrainte supprimée) ne pouvait plus voter ; idem pour une PWA restée sur l'ancienne version tant qu'elle n'est pas rechargée.
+   - **Pas vérifié à l'écran avant la bascule** (le navigateur intégré n'a pas pu lancer l'appli de test) : premier essai réel = en production.
 
 17. ✓ **Étape 17 — FAITE** (sous-étapes 17A → 17E + correctif iOS) — Notifications push Firebase FCM
 
