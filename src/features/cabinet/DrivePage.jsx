@@ -6,7 +6,8 @@ import {
 import HeaderWatermark from '../../components/common/HeaderWatermark'
 import ImageViewerModal from '../../components/common/ImageViewerModal'
 import { useImageViewer } from '../../hooks/useImageViewer'
-import { getCabinetImageUrl } from './cabinetStorage'
+import { usePrefetchSignedUrls } from '../../hooks/usePrefetchSignedUrls'
+import { getCabinetImageUrl, BUCKET } from './cabinetStorage'
 
 // Mapping extension -> icone + couleur de la palette Omnes.
 function fileTypeMeta(filename) {
@@ -327,6 +328,10 @@ export default function DrivePage({
     fallbackOpen: onOpenFile,
     downloadFile: onDownloadFile,
   })
+
+  // PWA iPhone : adresses des PDF preparees a l'avance, pour qu'un toucher
+  // les ouvre dans Safari (liens cliquables) au lieu de l'apercu iOS.
+  usePrefetchSignedUrls(BUCKET, files)
 
   // Empty state du dossier courant : seulement quand on n'est pas en recherche
   const isEmpty = !isSearching && folders.length === 0 && files.length === 0

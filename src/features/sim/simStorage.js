@@ -1,13 +1,13 @@
 import { supabase } from '../../lib/supabaseClient'
 import { openOrDownload, createSignedImageUrl } from '../../lib/storageOpen'
 
-const BUCKET = 'sim'
+export const BUCKET = 'sim'
 
 /**
  * Ouvre un fichier SIM. Delegue au helper transverse openOrDownload qui
  * choisit la strategie selon le type de fichier et le contexte :
  *   - non previewable           -> telechargement Blob (nom propre preserve)
- *   - previewable + PWA installee -> telechargement Blob (contourne iOS standalone)
+ *   - previewable + PWA iOS -> URL preparee a l'avance (DrivePage), sinon Blob
  *   - previewable + navigateur classique -> preview dans un nouvel onglet
  *
  * @param {string} id        UUID du fichier (= nom physique dans Storage)
