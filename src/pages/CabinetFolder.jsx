@@ -7,6 +7,8 @@ import UploadModal from '../features/cabinet/UploadModal'
 import ActionsMenu from '../features/cabinet/ActionsMenu'
 import RenameModal from '../features/cabinet/RenameModal'
 import DeleteConfirmModal from '../features/cabinet/DeleteConfirmModal'
+import NoteFormModal from '../features/cabinet/NoteFormModal'
+import NoteViewerModal from '../features/cabinet/NoteViewerModal'
 import { downloadCabinetFile, openCabinetFile } from '../features/cabinet/cabinetStorage'
 import { useCabinetFolder, useCabinetSearch } from '../features/cabinet/useCabinet'
 import { useRole } from '../hooks/useRole'
@@ -16,7 +18,7 @@ export default function CabinetFolder() {
   const navigate = useNavigate()
   const { id } = useParams()
   const { role, loading: roleLoading } = useRole()
-  const { folder, folders, files, loading: dataLoading, error, notFound, refetch } =
+  const { folder, folders, files, notes, loading: dataLoading, error, notFound, refetch } =
     useCabinetFolder(id)
   const [search, setSearch] = useState('')
   const searchResults = useCabinetSearch(search)
@@ -26,6 +28,9 @@ export default function CabinetFolder() {
   const [actionsTarget, setActionsTarget] = useState(null)
   const [renameTarget, setRenameTarget] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
+  // Notes (etape 6 bis) : note lue, et formulaire ({ note } en edition, {} en creation)
+  const [viewedNote, setViewedNote] = useState(null)
+  const [noteForm, setNoteForm] = useState(null)
 
   const loading = roleLoading || dataLoading
 
@@ -79,8 +84,14 @@ export default function CabinetFolder() {
     setActionsTarget({ kind: 'file', id, name, mimeType })
   }
 
+  const handleMenuNote = (note) => {
+    setActionsTarget({ kind: 'note', id: note.id, name: note.titre, note })
+  }
+
   const goToRename = () => {
-    setRenameTarget(actionsTarget)
+    // Pour une note, "Modifier" ouvre le formulaire complet (titre + texte)
+    if (actionsTarget?.kind === 'note') setNoteForm({ note: actionsTarget.note })
+    else setRenameTarget(actionsTarget)
     setActionsTarget(null)
   }
 
@@ -115,6 +126,10 @@ export default function CabinetFolder() {
         onDownloadFile={handleFileDownload}
         onMenuFolder={handleMenuFolder}
         onMenuFile={handleMenuFile}
+        notes={isSearching ? searchResults.notes : notes}
+        onOpenNote={setViewedNote}
+        onMenuNote={handleMenuNote}
+        onNewNote={() => setNoteForm({})}
         onUpload={() => setUploadOpen(true)}
         onNewFolder={() => setNewFolderOpen(true)}
       />
@@ -143,6 +158,21 @@ export default function CabinetFolder() {
           onDelete={goToDelete}
         />
       )}
+      {viewedNote && (
+        <NoteViewerModal
+          note={viewedNote}
+          onClose={() => setViewedNote(null)}
+          onEdit={canWrite ? () => { setNoteForm({ note: viewedNote }); setViewedNote(null) } : undefined}
+        />
+      )}
+      {noteForm && (
+        <NoteFormModal
+          dossierId={folder.id}
+          note={noteForm.note}
+          onClose={() => setNoteForm(null)}
+          onSaved={() => { setNoteForm(null); refetch(); searchResults.refetch() }}
+        />
+      )}
       {renameTarget && (
         <RenameModal
           kind={renameTarget.kind}
@@ -158,7 +188,7 @@ export default function CabinetFolder() {
           id={deleteTarget.id}
           name={deleteTarget.name}
           onClose={() => setDeleteTarget(null)}
-          onDeleted={() => { setDeleteTarget(null); refetch() }}
+          onDeleted={() => { setDeleteTarget(null); refetch(); searchResults.refetch() }}
         />
       )}
     </AppLayout>

@@ -1,7 +1,7 @@
 import {
   ChevronLeft, ChevronRight, FolderPlus, Upload, Download,
   Folder, FileText, FileImage, FileSpreadsheet, File, MoreVertical, Inbox,
-  Search, X,
+  Search, X, StickyNote,
 } from 'lucide-react'
 import HeaderWatermark from '../../components/common/HeaderWatermark'
 import ImageViewerModal from '../../components/common/ImageViewerModal'
@@ -78,7 +78,7 @@ function Breadcrumb({ trail, onBack, onCrumb }) {
 }
 
 // ─── Toolbar ───────────────────────────────────────────────────────────────
-function DriveActions({ canWrite, onNewFolder, onUpload }) {
+function DriveActions({ canWrite, onNewFolder, onNewNote, onUpload }) {
   if (!canWrite) {
     return (
       <div className="px-4 pt-3.5 flex items-center gap-2">
@@ -96,8 +96,18 @@ function DriveActions({ canWrite, onNewFolder, onUpload }) {
         className="flex-1 h-10 px-3.5 rounded-xl bg-carte border border-border text-marine text-sm font-semibold inline-flex items-center justify-center gap-1.5"
       >
         <FolderPlus size={15} strokeWidth={2} className="text-marine" />
-        Nouveau dossier
+        Dossier
       </button>
+      {onNewNote && (
+        <button
+          type="button"
+          onClick={onNewNote}
+          className="flex-1 h-10 px-3.5 rounded-xl bg-carte border border-border text-marine text-sm font-semibold inline-flex items-center justify-center gap-1.5"
+        >
+          <StickyNote size={15} strokeWidth={2} className="text-marine" />
+          Note
+        </button>
+      )}
       <button
         type="button"
         onClick={onUpload}
@@ -224,6 +234,46 @@ function FileRow({ name, author, when, meta, canWrite, showMeta = true, onOpen, 
   )
 }
 
+// ─── Ligne note (etape 6 bis) ───────────────────────────────────────────────
+// Meme gabarit que FileRow. Pas de bouton telecharger en lecture seule : on
+// lit la note en la touchant (NoteViewerModal), d'ou le chevron.
+function NoteRow({ titre, author, when, meta, canWrite, showMeta = true, onOpen, onMenu }) {
+  const metaText = meta !== undefined ? meta : [author, when].filter(Boolean).join(' · ')
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={onOpen}
+      className="flex items-center gap-3 px-4 py-3 bg-carte border-t border-border cursor-pointer select-none"
+    >
+      <div className="w-10 h-10 rounded-xl shrink-0 flex items-center justify-center bg-marine/[0.08]">
+        <StickyNote size={20} strokeWidth={1.8} className="text-marine" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="font-sans font-semibold text-[14.5px] text-marine truncate">{titre}</div>
+        {showMeta && metaText && (
+          <div className="font-sans text-xs text-muted truncate mt-0.5">
+            {metaText}
+          </div>
+        )}
+      </div>
+      {canWrite ? (
+        <button
+          type="button"
+          aria-label="Actions"
+          onClick={(e) => { e.stopPropagation(); onMenu && onMenu() }}
+          className="h-9 w-9 flex items-center justify-center rounded-full shrink-0"
+        >
+          <MoreVertical size={18} className="text-muted" />
+        </button>
+      ) : (
+        <ChevronRight size={18} className="text-faint" />
+      )}
+    </div>
+  )
+}
+
 // ─── Etat dossier vide ──────────────────────────────────────────────────────
 function DriveEmpty({ canWrite, onUpload }) {
   return (
@@ -305,6 +355,7 @@ export default function DrivePage({
   trail,
   folders = [],
   files = [],
+  notes = [],
   canWrite = false,
   compact = false,
   search = '',
@@ -317,6 +368,9 @@ export default function DrivePage({
   onDownloadFile,
   onMenuFolder,
   onMenuFile,
+  onOpenNote,
+  onMenuNote,
+  onNewNote,
   onUpload,
   onNewFolder,
 }) {
@@ -329,14 +383,15 @@ export default function DrivePage({
   })
 
   // Empty state du dossier courant : seulement quand on n'est pas en recherche
-  const isEmpty = !isSearching && folders.length === 0 && files.length === 0
+  const nothing = folders.length === 0 && files.length === 0 && notes.length === 0
+  const isEmpty = !isSearching && nothing
   // Aucun match : quand on cherche et que rien ne remonte
-  const noResults = isSearching && folders.length === 0 && files.length === 0
+  const noResults = isSearching && nothing
 
   return (
     <>
       <Breadcrumb trail={trail} onBack={onBack} onCrumb={onCrumb} />
-      <DriveActions canWrite={canWrite} onNewFolder={onNewFolder} onUpload={onUpload} />
+      <DriveActions canWrite={canWrite} onNewFolder={onNewFolder} onNewNote={onNewNote} onUpload={onUpload} />
 
       {isEmpty ? (
         <DriveEmpty canWrite={canWrite} onUpload={onUpload} />
@@ -362,6 +417,25 @@ export default function DrivePage({
                         showMeta={!compact || isSearching}
                         onOpen={() => onOpenFolder && onOpenFolder(f.id || f.slug || f.name)}
                         onMenu={() => onMenuFolder && onMenuFolder(f.id, f.name)}
+                      />
+                    ))}
+                  </div>
+                </>
+              )}
+              {notes.length > 0 && (
+                <>
+                  <SectionHeader count={notes.length}>
+                    {isSearching ? 'Notes trouvées' : 'Notes'}
+                  </SectionHeader>
+                  <div className="border-b border-border">
+                    {notes.map((n) => (
+                      <NoteRow
+                        key={n.id}
+                        {...n}
+                        canWrite={canWrite}
+                        showMeta={!compact || isSearching}
+                        onOpen={() => onOpenNote && onOpenNote(n)}
+                        onMenu={() => onMenuNote && onMenuNote(n)}
                       />
                     ))}
                   </div>

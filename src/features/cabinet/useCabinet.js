@@ -79,11 +79,37 @@ function toFileRow(f) {
   }
 }
 
+// Notes (etape 6 bis) : titre + texte libre, dont les adresses web sont
+// rendues cliquables a la lecture. "when" = derniere modification.
+const NOTE_COLUMNS = 'id, titre, contenu, dossier_id, created_at, updated_at, auteur:auteur_id(prenom, nom)'
+
+// Une erreur sur les notes ne doit jamais empecher d'afficher dossiers et
+// fichiers (ex. table absente) : on la journalise et on n'affiche pas de note.
+function notesOrEmpty(res) {
+  if (res.error) {
+    console.warn('[cabinet] notes indisponibles :', res.error)
+    return []
+  }
+  return res.data ?? []
+}
+
+function toNoteRow(n) {
+  return {
+    id: n.id,
+    titre: n.titre,
+    contenu: n.contenu ?? '',
+    dossierId: n.dossier_id,
+    author: authorName(n.auteur),
+    when: formatRelative(n.updated_at || n.created_at),
+  }
+}
+
 // ─── Hook racine : dossiers + fichiers ou parent_id/dossier_id IS NULL ─────
 export function useCabinetRoot() {
   const { user, loading: authLoading } = useAuth()
   const [folders, setFolders] = useState([])
   const [files, setFiles] = useState([])
+  const [notes, setNotes] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [reloadKey, setReloadKey] = useState(0)
@@ -95,7 +121,7 @@ export function useCabinetRoot() {
 
     if (authLoading) { setLoading(true); return }
     if (!user) {
-      setFolders([]); setFiles([]); setLoading(false); setError(null)
+      setFolders([]); setFiles([]); setNotes([]); setLoading(false); setError(null)
       return
     }
 
@@ -112,19 +138,25 @@ export function useCabinetRoot() {
         .select('id, nom, mime_type, taille_octets, created_at, auteur:auteur_id(prenom, nom)')
         .is('dossier_id', null)
         .order('nom', { ascending: true }),
-    ]).then(([foldersRes, filesRes]) => {
+      supabase
+        .from('cabinet_notes')
+        .select(NOTE_COLUMNS)
+        .is('dossier_id', null)
+        .order('titre', { ascending: true }),
+    ]).then(([foldersRes, filesRes, notesRes]) => {
       if (!active) return
       if (foldersRes.error) { setError(foldersRes.error); setLoading(false); return }
       if (filesRes.error)   { setError(filesRes.error);   setLoading(false); return }
       setFolders((foldersRes.data ?? []).map(toFolderRow))
       setFiles((filesRes.data ?? []).map(toFileRow))
+      setNotes(notesOrEmpty(notesRes).map(toNoteRow))
       setLoading(false)
     })
 
     return () => { active = false }
   }, [user, authLoading, reloadKey])
 
-  return { folders, files, loading, error, refetch }
+  return { folders, files, notes, loading, error, refetch }
 }
 
 // ─── Hook sous-dossier : le dossier + ses enfants ──────────────────────────
@@ -133,6 +165,7 @@ export function useCabinetFolder(id) {
   const [folder, setFolder] = useState(null) // { id, name, accent }
   const [folders, setFolders] = useState([])
   const [files, setFiles] = useState([])
+  const [notes, setNotes] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [notFound, setNotFound] = useState(false)
@@ -145,12 +178,12 @@ export function useCabinetFolder(id) {
 
     if (authLoading) { setLoading(true); return }
     if (!user) {
-      setFolder(null); setFolders([]); setFiles([])
+      setFolder(null); setFolders([]); setFiles([]); setNotes([])
       setLoading(false); setError(null); setNotFound(false)
       return
     }
     if (!id) {
-      setFolder(null); setFolders([]); setFiles([])
+      setFolder(null); setFolders([]); setFiles([]); setNotes([])
       setLoading(false); setError(null); setNotFound(true)
       return
     }
@@ -172,7 +205,7 @@ export function useCabinetFolder(id) {
           return
         }
 
-        const [childFoldersRes, childFilesRes] = await Promise.all([
+        const [childFoldersRes, childFilesRes, childNotesRes] = await Promise.all([
           supabase
             .from('cabinet_dossiers')
             .select('id, nom, couleur')
@@ -183,6 +216,11 @@ export function useCabinetFolder(id) {
             .select('id, nom, mime_type, taille_octets, created_at, auteur:auteur_id(prenom, nom)')
             .eq('dossier_id', id)
             .order('nom', { ascending: true }),
+          supabase
+            .from('cabinet_notes')
+            .select(NOTE_COLUMNS)
+            .eq('dossier_id', id)
+            .order('titre', { ascending: true }),
         ])
 
         if (childFoldersRes.error) throw childFoldersRes.error
@@ -197,10 +235,11 @@ export function useCabinetFolder(id) {
         })
         setFolders((childFoldersRes.data ?? []).map(toFolderRow))
         setFiles((childFilesRes.data ?? []).map(toFileRow))
+        setNotes(notesOrEmpty(childNotesRes).map(toNoteRow))
         setLoading(false)
       } catch (e) {
         if (!active) return
-        setError(e); setFolder(null); setFolders([]); setFiles([])
+        setError(e); setFolder(null); setFolders([]); setFiles([]); setNotes([])
         setLoading(false)
       }
     }
@@ -209,7 +248,7 @@ export function useCabinetFolder(id) {
     return () => { active = false }
   }, [user, authLoading, id, reloadKey])
 
-  return { folder, folders, files, loading, error, notFound, refetch }
+  return { folder, folders, files, notes, loading, error, notFound, refetch }
 }
 
 // ─── Hook recherche globale dans tout le cabinet ───────────────────────────
@@ -220,6 +259,7 @@ export function useCabinetSearch(term) {
   const { user, loading: authLoading } = useAuth()
   const [allFolders, setAllFolders] = useState([])
   const [allFiles, setAllFiles] = useState([])
+  const [allNotes, setAllNotes] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [reloadKey, setReloadKey] = useState(0)
@@ -235,6 +275,7 @@ export function useCabinetSearch(term) {
     if (!user || !isActive) {
       setAllFolders([])
       setAllFiles([])
+      setAllNotes([])
       setLoading(false)
       setError(null)
       return
@@ -250,12 +291,16 @@ export function useCabinetSearch(term) {
       supabase
         .from('cabinet_fichiers')
         .select('id, nom, mime_type, taille_octets, created_at, dossier_id, auteur:auteur_id(prenom, nom)'),
-    ]).then(([fRes, fiRes]) => {
+      supabase
+        .from('cabinet_notes')
+        .select(NOTE_COLUMNS),
+    ]).then(([fRes, fiRes, nRes]) => {
       if (cancelled) return
       if (fRes.error)  { setError(fRes.error);  setLoading(false); return }
       if (fiRes.error) { setError(fiRes.error); setLoading(false); return }
       setAllFolders(fRes.data ?? [])
       setAllFiles(fiRes.data ?? [])
+      setAllNotes(notesOrEmpty(nRes))
       setLoading(false)
     })
 
@@ -295,5 +340,14 @@ export function useCabinetSearch(term) {
         }))
     : []
 
-  return { folders, files, loading, error, isActive, refetch }
+  // Notes : recherche dans le titre ET dans le texte (une adresse ou un mot
+  // de la procedure suffit a retrouver la note).
+  const notes = isActive
+    ? allNotes
+        .filter((n) => normalize(`${n.titre} ${n.contenu ?? ''}`).includes(norm))
+        .sort((a, b) => a.titre.localeCompare(b.titre, 'fr'))
+        .map((n) => ({ ...toNoteRow(n), meta: locationOf(n.dossier_id) }))
+    : []
+
+  return { folders, files, notes, loading, error, isActive, refetch }
 }

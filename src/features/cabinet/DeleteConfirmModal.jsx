@@ -6,14 +6,14 @@ import { supabase } from '../../lib/supabaseClient'
 const BUCKET = 'cabinet-pratique'
 
 /**
- * Modale de confirmation de suppression d'un dossier ou fichier.
+ * Modale de confirmation de suppression d'un dossier, fichier ou note.
  * Gere son propre DELETE Supabase. Pour un fichier, supprime aussi du bucket
  * Storage (best-effort). Pour un dossier non vide, le contrainte SQL
  * ON DELETE RESTRICT renvoie un code 23503 (foreign_key_violation) qu'on
  * traduit en message clair.
  *
  * Props :
- * - kind       : 'folder' | 'file'
+ * - kind       : 'folder' | 'file' | 'note'
  * - id         : UUID de l'item
  * - name       : nom affiche dans la phrase de confirmation
  * - onClose    : fermeture sans action
@@ -29,7 +29,9 @@ export default function DeleteConfirmModal({ kind, id, name, onClose, onDeleted 
     setSubmitting(true)
     setError(null)
 
-    const table = kind === 'folder' ? 'cabinet_dossiers' : 'cabinet_fichiers'
+    const table = kind === 'folder'
+      ? 'cabinet_dossiers'
+      : kind === 'note' ? 'cabinet_notes' : 'cabinet_fichiers'
     const { error: deleteError } = await supabase
       .from(table)
       .delete()
@@ -65,7 +67,9 @@ export default function DeleteConfirmModal({ kind, id, name, onClose, onDeleted 
     if (!submitting) onClose()
   }
 
-  const title = kind === 'folder' ? 'Supprimer le dossier' : 'Supprimer le fichier'
+  const title = kind === 'folder'
+    ? 'Supprimer le dossier'
+    : kind === 'note' ? 'Supprimer la note' : 'Supprimer le fichier'
 
   return createPortal(
     <div

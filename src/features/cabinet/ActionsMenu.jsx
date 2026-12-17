@@ -2,11 +2,13 @@ import { createPortal } from 'react-dom'
 import { X, Pencil, Download, Trash2 } from 'lucide-react'
 
 /**
- * Bottom-sheet declenche par le bouton "..." sur une ligne dossier ou fichier.
- * Liste les actions disponibles selon le type (kind = 'folder' ou 'file').
+ * Bottom-sheet declenche par le bouton "..." sur une ligne dossier, fichier
+ * ou note. Liste les actions disponibles selon le type (kind = 'folder',
+ * 'file' ou 'note'). Pour une note, "Renommer" devient "Modifier" (titre et
+ * texte, dans NoteFormModal).
  *
  * Props :
- * - kind        : 'folder' | 'file'
+ * - kind        : 'folder' | 'file' | 'note'
  * - name        : nom affiche en titre du sheet
  * - onClose     : fermeture sans action
  * - onRename    : declenche le RenameModal (parent)
@@ -22,6 +24,7 @@ export default function ActionsMenu({
   onDelete,
 }) {
   const isFile = kind === 'file'
+  const isNote = kind === 'note'
 
   return createPortal(
     <div
@@ -66,7 +69,7 @@ export default function ActionsMenu({
           >
             <Pencil size={18} className="text-marine shrink-0" />
             <span className="font-sans font-semibold text-[15px] text-marine">
-              Renommer
+              {isNote ? 'Modifier' : 'Renommer'}
             </span>
           </button>
 
