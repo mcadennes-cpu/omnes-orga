@@ -7,9 +7,9 @@
 // consequence, cliquer sur une PJ ne faisait rien sur iPhone alors que ca
 // marchait en Mac et en Safari iOS non-installe.
 //
-// Solution : en mode standalone, on bascule systematiquement sur un
-// telechargement Blob, qui passe par la feuille de partage native iOS
-// ("Ouvrir dans Apercu", "Photos", "Fichiers", etc.). En desktop ou Safari
+// Solution : en mode standalone, on ouvre une fenetre vide des le clic puis
+// on y charge l URL signee (visionneuse Safari, liens PDF cliquables) ;
+// repli sur un telechargement Blob si la fenetre est refusee. En desktop ou Safari
 // iOS classique, on garde le comportement actuel (preview dans un nouvel
 // onglet si le type est affichable, sinon telechargement).
 
@@ -139,8 +139,9 @@ async function downloadBlob({ supabase, bucket, storagePath, filename }) {
  *
  * Logique de decision :
  *   - Type non previewable        -> telechargement Blob (nom propre)
- *   - Previewable + standalone    -> telechargement Blob (contourne le
- *                                    bloqueur iOS PWA)
+ *   - Previewable + PWA iOS       -> fenetre vide ouverte des le clic, puis
+ *                                    URL signee chargee dedans (repli :
+ *                                    telechargement Blob si fenetre refusee)
  *   - Previewable + desktop/web   -> ouverture dans un nouvel onglet via URL
  *                                    signee (preview natif du navigateur)
  *
@@ -172,13 +173,36 @@ export async function openOrDownload({
     return downloadBlob({ supabase, bucket, storagePath, filename })
   }
 
-  // Cas 2 : previewable mais on est en PWA installee -> telecharger pour
-  // contourner le bloqueur de window.open / <a target="_blank"> apres un
-  // await, specifique a Safari/WebKit en PWA iOS. Ne s'applique pas aux PWA
-  // desktop (Mac/PC), ou window.open() fonctionne normalement apres un await.
-  // Le fichier s'ouvrira via la feuille de partage native iOS.
+  // Cas 2 : previewable mais on est en PWA installee iOS. Safari/WebKit y
+  // bloque window.open() apres un await. On ouvre donc une fenetre vide
+  // TOUT DE SUITE (encore dans le geste de l'utilisateur, avant le premier
+  // await), puis on y charge l'URL signee une fois recue. Le fichier
+  // s'affiche alors dans la visionneuse de Safari, ou les liens d'un PDF
+  // sont cliquables (ils ne l'etaient pas dans l'apercu du telechargement
+  // Blob, cf. lien Doctolib, 17/12/2026).
+  // Repli : si la fenetre est refusee (appelant qui a deja fait un await
+  // avant d'arriver ici, ex. signatures), on garde le telechargement Blob.
+  // Ne s'applique pas aux PWA desktop (Mac/PC), ou window.open() marche.
   if (isIosStandalone()) {
-    return downloadBlob({ supabase, bucket, storagePath, filename })
+    const win = window.open('', '_blank')
+    if (!win) {
+      return downloadBlob({ supabase, bucket, storagePath, filename })
+    }
+    // Fenetre encore same-origin (about:blank) : on coupe le lien vers
+    // l'appli, equivalent de rel="noopener".
+    try { win.opener = null } catch { /* sans consequence */ }
+    try {
+      const { data, error } = await supabase.storage
+        .from(bucket)
+        .createSignedUrl(storagePath, expiresIn)
+      if (error) throw error
+      if (!data?.signedUrl) throw new Error('URL signee invalide')
+      win.location.href = data.signedUrl
+    } catch (err) {
+      win.close()
+      throw err
+    }
+    return
   }
 
   // Cas 3 : previewable + navigateur classique -> preview dans un nouvel onglet
