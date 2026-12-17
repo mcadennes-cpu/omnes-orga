@@ -7,14 +7,11 @@
 // consequence, cliquer sur une PJ ne faisait rien sur iPhone alors que ca
 // marchait en Mac et en Safari iOS non-installe.
 //
-// Solution : en PWA iOS, si l'URL signee a ete preparee A L'AVANCE
-// (prefetchSignedUrls, appele a l'affichage d'un dossier), on l'ouvre sans
-// aucun await : iOS l'accepte et l'affiche dans Safari, ou les liens d'un PDF
-// sont cliquables. Sinon, repli sur un telechargement Blob (apercu iOS, liens
-// inactifs). Une fenetre vide ouverte des le clic a ete essayee le
-// 17/12/2026 : sans effet en PWA (apercu inchange). En desktop ou Safari iOS classique, on
-// garde le comportement actuel (preview dans un nouvel onglet si le type est
-// affichable, sinon telechargement).
+// Solution : en mode standalone, on bascule systematiquement sur un
+// telechargement Blob, qui passe par la feuille de partage native iOS
+// ("Ouvrir dans Apercu", "Photos", "Fichiers", etc.). En desktop ou Safari
+// iOS classique, on garde le comportement actuel (preview dans un nouvel
+// onglet si le type est affichable, sinon telechargement).
 
 // Types que les navigateurs savent afficher inline dans un onglet
 const PREVIEWABLE_MIME_PREFIXES = ['image/', 'video/', 'audio/', 'text/']
@@ -137,75 +134,13 @@ async function downloadBlob({ supabase, bucket, storagePath, filename }) {
 }
 
 /**
- * Ouvre une URL dans un nouvel onglet. <a target="_blank"> passe mieux les
- * bloqueurs de popups que window.open(). En PWA iOS, une URL d'un autre site
- * (Supabase) s'ouvre dans une fenetre Safari par-dessus l'appli.
- */
-function openInNewTab(url) {
-  const a = document.createElement('a')
-  a.href = url
-  a.target = '_blank'
-  a.rel = 'noopener noreferrer'
-  document.body.appendChild(a)
-  a.click()
-  document.body.removeChild(a)
-}
-
-// ─── URL signees preparees a l'avance (PWA iOS) ─────────────────────────────
-// En PWA iOS, l'ouverture doit se faire sans aucun await apres le toucher.
-// On prepare donc les URL signees des fichiers affiches (une seule requete
-// pour tout un dossier) et on les garde en memoire, cle "bucket/chemin".
-// Duree courte (10 min) : une URL copiee hors de l'appli expire vite. Le
-// hook usePrefetchSignedUrls les renouvelle tant que le dossier est ouvert.
-
-export const PREFETCH_EXPIRES_IN = 600 // secondes (10 min)
-// Une URL a moins de 2 min de son expiration n'est plus proposee : le
-// fichier pourrait expirer pendant sa lecture.
-const PREFETCH_MARGIN_MS = 2 * 60 * 1000
-
-const prefetched = new Map() // "bucket/chemin" -> { url, expiresAt }
-
-function getPrefetchedUrl(bucket, storagePath) {
-  const entry = prefetched.get(`${bucket}/${storagePath}`)
-  if (!entry) return null
-  if (Date.now() > entry.expiresAt - PREFETCH_MARGIN_MS) return null
-  return entry.url
-}
-
-/**
- * Prepare les URL signees d'une liste de fichiers d'un bucket, en une seule
- * requete (createSignedUrls). Silencieux en cas d'echec : l'ouverture
- * retombera simplement sur le telechargement Blob.
- */
-export async function prefetchSignedUrls({ supabase, bucket, storagePaths }) {
-  const paths = (storagePaths || []).filter(Boolean)
-  if (!supabase || !bucket || paths.length === 0) return
-  const startedAt = Date.now()
-  try {
-    const { data, error } = await supabase.storage
-      .from(bucket)
-      .createSignedUrls(paths, PREFETCH_EXPIRES_IN)
-    if (error) throw error
-    const expiresAt = startedAt + PREFETCH_EXPIRES_IN * 1000
-    for (const item of data || []) {
-      if (item?.signedUrl && item.path && !item.error) {
-        prefetched.set(`${bucket}/${item.path}`, { url: item.signedUrl, expiresAt })
-      }
-    }
-  } catch (err) {
-    console.warn('[storageOpen] prefetch des URL signees echoue :', err)
-  }
-}
-
-/**
  * Ouvre un fichier Supabase Storage en choisissant la meilleure strategie
  * selon le type de fichier et le contexte d'execution.
  *
  * Logique de decision :
  *   - Type non previewable        -> telechargement Blob (nom propre)
- *   - Previewable + PWA iOS       -> URL signee preparee a l'avance ouverte
- *                                    sans await (Safari, liens PDF actifs) ;
- *                                    a defaut, telechargement Blob
+ *   - Previewable + standalone    -> telechargement Blob (contourne le
+ *                                    bloqueur iOS PWA)
  *   - Previewable + desktop/web   -> ouverture dans un nouvel onglet via URL
  *                                    signee (preview natif du navigateur)
  *
@@ -237,20 +172,12 @@ export async function openOrDownload({
     return downloadBlob({ supabase, bucket, storagePath, filename })
   }
 
-  // Cas 2 : previewable mais on est en PWA installee iOS. Safari/WebKit y
-  // bloque toute ouverture apres un await (et semble refuser une fenetre vide
-  // ouverte avant). Si une URL signee a ete preparee a l'avance, on l'ouvre
-  // ICI, sans aucun await avant : encore dans le geste de l'utilisateur,
-  // iOS l'accepte et l'affiche dans Safari, ou les liens d'un PDF sont
-  // cliquables (cf. lien Doctolib, 17/12/2026). Sinon, telechargement Blob
-  // (apercu iOS : fichier lisible, liens inactifs).
-  // Ne s'applique pas aux PWA desktop (Mac/PC), ou window.open() marche.
+  // Cas 2 : previewable mais on est en PWA installee -> telecharger pour
+  // contourner le bloqueur de window.open / <a target="_blank"> apres un
+  // await, specifique a Safari/WebKit en PWA iOS. Ne s'applique pas aux PWA
+  // desktop (Mac/PC), ou window.open() fonctionne normalement apres un await.
+  // Le fichier s'ouvrira via la feuille de partage native iOS.
   if (isIosStandalone()) {
-    const ready = getPrefetchedUrl(bucket, storagePath)
-    if (ready) {
-      openInNewTab(ready)
-      return
-    }
     return downloadBlob({ supabase, bucket, storagePath, filename })
   }
 
@@ -262,5 +189,12 @@ export async function openOrDownload({
   if (error) throw error
   if (!data?.signedUrl) throw new Error('URL signee invalide')
 
-  openInNewTab(data.signedUrl)
+  // <a target="_blank"> passe mieux les bloqueurs de popups que window.open()
+  const a = document.createElement('a')
+  a.href = data.signedUrl
+  a.target = '_blank'
+  a.rel = 'noopener noreferrer'
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
 }
